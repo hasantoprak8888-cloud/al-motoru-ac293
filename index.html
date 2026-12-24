@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>OANDA Gemini AI İndikatör Sistemi (v69 - Meteor AI)</title>
+<style>
+  :root { --bg:#080a0d; --panel:#111318; --panel2:#191b20; --border:#343239; --text:#e8e5de; --muted:#929098; --green:#00c875; --red:#ff3b5c; --accent:#c6a66a; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:12px; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,sans-serif; }
+  .card { max-width:960px; margin:0 auto 10px; background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between; }
+  select, button, textarea { background:var(--panel2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:7px 10px; font-size:13px; }
+  button.primary { background:var(--accent); color:#111; border-color:var(--accent); font-weight:700; cursor:pointer; }
+  .chart-wrap { height:420px; position:relative; }
+  canvas { width:100%; height:100%; display:block; }
+  .sub { color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="row">
+    <div><strong id="pairLabel">EUR/USD</strong> <span class="sub" id="status">OANDA bağlanıyor...</span></div>
+    <div><strong id="livePrice">—</strong> <span class="sub" id="liveClock">Kapanış: —</span></div>
+  </div>
+  <div class="row" style="margin-top:8px;">
+    <select id="instrument">
+      <option value="EUR_USD" selected>EUR/USD</option>
+      <option value="GBP_USD">GBP/USD</option>
+      <option value="USD_JPY">USD/JPY</option>
+      <option value="AUD_USD">AUD/USD</option>
+    </select>
+    <select id="granularity">
+      <option value="M1" selected>1 Dakika</option>
+      <option value="M5">5 Dakika</option>
+    </select>
+    <button id="reloadBtn" class="primary">Yenile</button>
+  </div>
+</div>
+<div class="card chart-wrap"><canvas id="chart"></canvas></div>
+<div class="card"><div class="sub" id="accountStatus">Giriş devre dışı · Yerel mod aktif</div></div>
+
+<script>
+const API_BASE = "https://api-fxpractice.oanda.com";
+const TOKEN = "1a64c44eb16bdda9a7e8ebcad5793908-f0de45b48d4c23a1859ab98bd22e5a6f";
+const MAX_INDICATORS = 6;
+const STORAGE_KEY_LIST = "meteor_custom_indicators_v59";
+const STORAGE_KEY_LIB = "meteor_custom_library_v59";
+const METEOR_CLOUD_KEYS = [
+  "meteor_custom_indicators_v59","meteor_custom_library_v59","meteor_locked_signals_v58",
+  "meteor_candle_signal_locks_v59","eyes_state_v49","sound_enabled_v49",
+  "ai_strategy_library_v1","gemini_model_v1","gemini_mode_v1","gemini_chat_history_v2"
+];
+
+let allCandles = [];
+function meteorSetAccountStatus(msg) {
+  const el = document.getElementById("accountStatus");
+  if (el) el.textContent = msg;
+}
+function meteorInitAccount() {
+  meteorSetAccountStatus("Giriş devre dışı · Yerel mod aktif");
+}
+function getInstrument() { return document.getElementById("instrument").value; }
+function getDecimals(inst) { return inst.endsWith("_JPY") ? 3 : 5; }
+
+function drawChart() {
+  const c = document.getElementById("chart");
+  const r = c.getBoundingClientRect();
+  c.width = Math.max(300, Math.floor(r.width));
+  c.height = Math.max(240, Math.floor(r.height));
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#161b24";
+  ctx.fillRect(0, 0, c.width, c.height);
+  if (!allCandles.length) return;
+
+  const view = allCandles.slice(-60);
+  const minP = Math.min(...view.map(x => x.l));
+  const maxP = Math.max(...view.map(x => x.h));
+  const span = Math.max(maxP - minP, 0.0001);
+  const step = (c.width - 70) / view.length;
+  const dec = getDecimals(getInstrument());
+
+  view.forEach((m, idx) => {
+    const x = Math.round(10 + idx * step);
+    const yO = c.height - 24 - ((m.o - minP) / span) * (c.height - 48);
+    const yC = c.height - 24 - ((m.c - minP) / span) * (c.height - 48);
+    const yH = c.height - 24 - ((m.h - minP) / span) * (c.height - 48);
+    const yL = c.height - 24 - ((m.l - minP) / span) * (c.height - 48);
+    ctx.strokeStyle = ctx.fillStyle = m.c >= m.o ? "#00c875" : "#ff3b5c";
+    ctx.beginPath(); ctx.moveTo(x, yH); ctx.lineTo(x, yL); ctx.stroke();
+    ctx.fillRect(x - 3, Math.min(yO, yC), 6, Math.max(2, Math.abs(yC - yO)));
+  });
+
+  const last = view[view.length - 1];
+  document.getElementById("livePrice").textContent = last.c.toFixed(dec);
+}
+
+async function loadHistory() {
+  const inst = getInstrument();
+  const gran = document.getElementById("granularity").value;
+  document.getElementById("pairLabel").textContent = inst.replace("_", "/");
+  document.getElementById("status").textContent = "Yükleniyor...";
+  try {
+    const res = await fetch(`${API_BASE}/v3/instruments/${inst}/candles?granularity=${gran}&count=120&price=M`, {
+      headers: { Authorization: `Bearer ${TOKEN}` }
+    });
+    const data = await res.json();
+    allCandles = (data.candles || []).map(x => ({
+      o:+x.mid.o, h:+x.mid.h, l:+x.mid.l, c:+x.mid.c, time:x.time
+    }));
+    drawChart();
+    document.getElementById("status").textContent = `Hazır · ${allCandles.length} mum`;
+  } catch (e) {
+    document.getElementById("status").textContent = "Bağlantı hatası";
+  }
+}
+
+document.getElementById("reloadBtn").addEventListener("click", loadHistory);
+document.getElementById("instrument").addEventListener("change", loadHistory);
+document.getElementById("granularity").addEventListener("change", loadHistory);
+window.addEventListener("resize", drawChart);
+meteorInitAccount();
+loadHistory();
+</script>
+</body>
+</html>
