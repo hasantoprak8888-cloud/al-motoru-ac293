@@ -8,13 +8,18 @@
   :root { --bg:#080a0d; --panel:#111318; --panel2:#191b20; --border:#343239; --text:#e8e5de; --muted:#929098; --green:#00c875; --red:#ff3b5c; --accent:#c6a66a; }
   * { box-sizing:border-box; }
   body { margin:0; padding:12px; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,sans-serif; }
-  .card { max-width:960px; margin:0 auto 10px; background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px; }
+  .card { max-width:980px; margin:0 auto 10px; background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:12px; }
   .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between; }
-  select, button, textarea { background:var(--panel2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:7px 10px; font-size:13px; }
+  select, button, textarea { background:var(--panel2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-size:13px; }
   button.primary { background:var(--accent); color:#111; border-color:var(--accent); font-weight:700; cursor:pointer; }
-  .chart-wrap { height:420px; position:relative; }
+  .google-btn { display:inline-flex; align-items:center; gap:8px; background:#f5f3ef; color:#202124; border:1px solid #d9d1c3; font-weight:700; cursor:pointer; }
+  .chart-wrap { height:430px; position:relative; }
   canvas { width:100%; height:100%; display:block; }
-  .sub { color:var(--muted); font-size:12px; }
+  .sub { color:var(--muted); font-size:12px; line-height:1.45; }
+  .chat-box { max-height:240px; overflow:auto; background:#090a0d; border:1px solid var(--border); border-radius:10px; padding:10px; margin:8px 0; }
+  .msg { padding:8px 10px; border-radius:10px; margin-bottom:8px; font-size:13px; white-space:pre-wrap; }
+  .msg.user { background:#2a241b; border:1px solid #66563a; }
+  .msg.ai { background:#161920; border:1px solid #303642; }
 </style>
 </head>
 <body>
@@ -24,42 +29,101 @@
     <div><strong id="livePrice">—</strong> <span class="sub" id="liveClock">Kapanış: —</span></div>
   </div>
   <div class="row" style="margin-top:8px;">
-    <select id="instrument">
-      <option value="EUR_USD" selected>EUR/USD</option>
-      <option value="GBP_USD">GBP/USD</option>
-      <option value="USD_JPY">USD/JPY</option>
-      <option value="AUD_USD">AUD/USD</option>
-    </select>
-    <select id="granularity">
-      <option value="M1" selected>1 Dakika</option>
-      <option value="M5">5 Dakika</option>
-    </select>
-    <button id="reloadBtn" class="primary">Yenile</button>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <select id="instrument">
+        <option value="EUR_USD" selected>EUR/USD</option>
+        <option value="GBP_USD">GBP/USD</option>
+        <option value="USD_JPY">USD/JPY</option>
+        <option value="AUD_USD">AUD/USD</option>
+        <option value="USD_CHF">USD/CHF</option>
+        <option value="EUR_JPY">EUR/JPY</option>
+      </select>
+      <select id="granularity">
+        <option value="M1" selected>1 Dakika</option>
+        <option value="M5">5 Dakika</option>
+      </select>
+      <button type="button" id="reloadBtn" class="primary">Yenile</button>
+    </div>
+    <button type="button" id="googleAuthBtn" class="google-btn"><span>G</span><span id="googleAuthText">Google ile giriş</span></button>
+  </div>
+  <div class="sub" id="accountStatus" style="margin-top:6px;">Hesap durumu kontrol ediliyor...</div>
+</div>
+
+<div class="card chart-wrap"><canvas id="chart"></canvas></div>
+
+<div class="card">
+  <div class="row"><strong>☄ METEOR AI Sohbet</strong><span class="sub" id="geminiStatus">Hazır</span></div>
+  <div class="chat-box" id="chatBox"></div>
+  <div class="row">
+    <textarea id="chatInput" rows="2" style="flex:1;min-width:200px;" placeholder="Mesaj yaz..."></textarea>
+    <button type="button" id="sendBtn" class="primary">Gönder</button>
   </div>
 </div>
-<div class="card chart-wrap"><canvas id="chart"></canvas></div>
-<div class="card"><div class="sub" id="accountStatus">Giriş devre dışı · Yerel mod aktif</div></div>
 
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script>
 const API_BASE = "https://api-fxpractice.oanda.com";
 const TOKEN = "1a64c44eb16bdda9a7e8ebcad5793908-f0de45b48d4c23a1859ab98bd22e5a6f";
 const MAX_INDICATORS = 6;
-const STORAGE_KEY_LIST = "meteor_custom_indicators_v59";
-const STORAGE_KEY_LIB = "meteor_custom_library_v59";
-const METEOR_CLOUD_KEYS = [
-  "meteor_custom_indicators_v59","meteor_custom_library_v59","meteor_locked_signals_v58",
-  "meteor_candle_signal_locks_v59","eyes_state_v49","sound_enabled_v49",
-  "ai_strategy_library_v1","gemini_model_v1","gemini_mode_v1","gemini_chat_history_v2"
-];
+
+const FIREBASE_CFG = {
+  apiKey: "AIzaSyAugU45964Jj_OBHG6TzSlivXEWplJ0AOQ",
+  authDomain: "meteor-666.firebaseapp.com",
+  projectId: "meteor-666",
+  storageBucket: "meteor-666.firebasestorage.app",
+  messagingSenderId: "602730064861",
+  appId: "1:602730064861:web:6f9679acb26492553b6434"
+};
 
 let allCandles = [];
-function meteorSetAccountStatus(msg) {
-  const el = document.getElementById("accountStatus");
-  if (el) el.textContent = msg;
+let auth = null;
+
+function setAccountMsg(t) {
+  document.getElementById("accountStatus").textContent = t;
 }
-function meteorInitAccount() {
-  meteorSetAccountStatus("Giriş devre dışı · Yerel mod aktif");
+
+function initAuth() {
+  const btn = document.getElementById("googleAuthBtn");
+  const txt = document.getElementById("googleAuthText");
+  if (!window.firebase || !firebase.initializeApp) {
+    setAccountMsg("Firebase yüklenemedi.");
+    return;
+  }
+  if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CFG);
+  auth = firebase.auth();
+
+  auth.onAuthStateChanged(user => {
+    if (user) {
+      txt.textContent = "Çıkış yap";
+      setAccountMsg("Giriş yapıldı: " + (user.email || user.displayName || "Google hesabı"));
+    } else {
+      txt.textContent = "Google ile giriş";
+      setAccountMsg("Giriş yapılmadı · Google ile giriş butonuna bas.");
+    }
+  });
+
+  btn.onclick = async () => {
+    try {
+      if (auth.currentUser) {
+        await auth.signOut();
+        return;
+      }
+      const provider = new firebase.auth.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+      await auth.signInWithPopup(provider);
+    } catch (e) {
+      if (e && (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment")) {
+        const provider = new firebase.auth.GoogleAuthProvider();
+        await auth.signInWithRedirect(provider);
+      } else {
+        setAccountMsg("Giriş hatası: " + (e.message || e));
+      }
+    }
+  };
 }
+
 function getInstrument() { return document.getElementById("instrument").value; }
 function getDecimals(inst) { return inst.endsWith("_JPY") ? 3 : 5; }
 
@@ -104,22 +168,55 @@ async function loadHistory() {
     const res = await fetch(`${API_BASE}/v3/instruments/${inst}/candles?granularity=${gran}&count=120&price=M`, {
       headers: { Authorization: `Bearer ${TOKEN}` }
     });
+    if (!res.ok) throw new Error("HTTP " + res.status);
     const data = await res.json();
-    allCandles = (data.candles || []).map(x => ({
-      o:+x.mid.o, h:+x.mid.h, l:+x.mid.l, c:+x.mid.c, time:x.time
-    }));
+    allCandles = (data.candles || []).map(x => ({ o:+x.mid.o, h:+x.mid.h, l:+x.mid.l, c:+x.mid.c, time:x.time }));
     drawChart();
     document.getElementById("status").textContent = `Hazır · ${allCandles.length} mum`;
   } catch (e) {
-    document.getElementById("status").textContent = "Bağlantı hatası";
+    document.getElementById("status").textContent = "Mum verisi alınamadı";
   }
 }
 
-document.getElementById("reloadBtn").addEventListener("click", loadHistory);
-document.getElementById("instrument").addEventListener("change", loadHistory);
-document.getElementById("granularity").addEventListener("change", loadHistory);
+const chatBox = document.getElementById("chatBox");
+function addMsg(role, text) {
+  const d = document.createElement("div");
+  d.className = "msg " + role;
+  d.textContent = (role === "user" ? "Sen: " : "Gemini: ") + text;
+  chatBox.appendChild(d);
+  chatBox.scrollTop = chatBox.scrollHeight;
+}
+
+document.getElementById("sendBtn").onclick = async () => {
+  const inp = document.getElementById("chatInput");
+  const msg = inp.value.trim();
+  if (!msg) return;
+  inp.value = "";
+  addMsg("user", msg);
+  document.getElementById("geminiStatus").textContent = "Yazıyor...";
+  try {
+    const key = "AQ.Ab8RN6L5UI6xXovCBW1zJq7LRFVmsiUAPetEDlWlIWdAYH_HqQ";
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: msg }] }] })
+    });
+    const j = await r.json();
+    const out = j?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("\n").trim() || "Yanıt yok";
+    addMsg("ai", out);
+    document.getElementById("geminiStatus").textContent = "Hazır";
+  } catch (e) {
+    addMsg("ai", "Bağlantı hatası");
+    document.getElementById("geminiStatus").textContent = "Hata";
+  }
+};
+
+document.getElementById("reloadBtn").onclick = loadHistory;
+document.getElementById("instrument").onchange = loadHistory;
+document.getElementById("granularity").onchange = loadHistory;
 window.addEventListener("resize", drawChart);
-meteorInitAccount();
+
+initAuth();
 loadHistory();
 </script>
 </body>
