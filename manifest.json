@@ -1,0 +1,9 @@
+{
+  "name": "AL Motoru",
+  "short_name": "AL Motoru",
+  "start_url": "/al-motoru-ac293/",
+  "scope": "/al-motoru-ac293/",
+  "display": "standalone",
+  "background_color": "#121212",
+  "theme_color": "#121212"
+}
