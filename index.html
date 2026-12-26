@@ -67,15 +67,15 @@
 <script>
 const API_BASE = "https://api-fxpractice.oanda.com";
 const TOKEN = "1a64c44eb16bdda9a7e8ebcad5793908-f0de45b48d4c23a1859ab98bd22e5a6f";
-const MAX_INDICATORS = 6;
 
 const FIREBASE_CFG = {
-  apiKey: "AIzaSyAugU45964Jj_OBHG6TzSlivXEWplJ0AOQ",
-  authDomain: "meteor-666.firebaseapp.com",
-  projectId: "meteor-666",
-  storageBucket: "meteor-666.firebasestorage.app",
-  messagingSenderId: "602730064861",
-  appId: "1:602730064861:web:6f9679acb26492553b6434"
+  apiKey: "AIzaSyDM6brs9EsaTWE282y_SGrFSOwa-yd9a8M",
+  authDomain: "al-motoru-ac293.firebaseapp.com",
+  projectId: "al-motoru-ac293",
+  storageBucket: "al-motoru-ac293.firebasestorage.app",
+  messagingSenderId: "1040315408864",
+  appId: "1:1040315408864:web:c928d3bbaf0d591581cb85",
+  measurementId: "G-DH5KRZSRDS"
 };
 
 let allCandles = [];
@@ -94,6 +94,10 @@ function initAuth() {
   }
   if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CFG);
   auth = firebase.auth();
+
+  auth.getRedirectResult().catch(e => {
+    if (e && e.message) setAccountMsg("Yönlendirme hatası: " + e.message);
+  });
 
   auth.onAuthStateChanged(user => {
     if (user) {
@@ -203,12 +207,13 @@ document.getElementById("sendBtn").onclick = async () => {
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: msg }] }] })
     });
-    const j = await r.json();
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j?.error?.message || ("HTTP " + r.status));
     const out = j?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("\n").trim() || "Yanıt yok";
     addMsg("ai", out);
     document.getElementById("geminiStatus").textContent = "Hazır";
   } catch (e) {
-    addMsg("ai", "Bağlantı hatası");
+    addMsg("ai", "Bağlantı hatası: " + (e.message || e));
     document.getElementById("geminiStatus").textContent = "Hata";
   }
 };
